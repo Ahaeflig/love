@@ -67,7 +67,10 @@ private:
 	int videoSerial;
 	bool eos;
 
-	bool readPage(bool erroreof = false);
+	// Whether page holds the last page readPage was asked for
+	bool pageRead;
+
+	bool readPage();
 	StreamType determineType();
 }; // OggDemuxer
 

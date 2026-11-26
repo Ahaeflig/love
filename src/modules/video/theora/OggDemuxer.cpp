@@ -32,6 +32,7 @@ OggDemuxer::OggDemuxer(love::filesystem::File *file)
 	, streamInited(false)
 	, videoSerial(0)
 	, eos(false)
+	, pageRead(false)
 {
 	ogg_sync_init(&sync);
 }
@@ -43,7 +44,7 @@ OggDemuxer::~OggDemuxer()
 	ogg_sync_clear(&sync);
 }
 
-bool OggDemuxer::readPage(bool erroreof)
+bool OggDemuxer::readPage()
 {
 	char *syncBuffer = nullptr;
 	while (ogg_sync_pageout(&sync, &page) != 1)
@@ -53,12 +54,19 @@ bool OggDemuxer::readPage(bool erroreof)
 
 		syncBuffer = ogg_sync_buffer(&sync, 8192);
 		size_t read = file->read(syncBuffer, 8192);
-		if (read == 0 && erroreof)
+
+		// The file has no page left to give, reading on would never end.
+		// Looking for one may have moved the buffer the last page was in.
+		if (read == 0)
+		{
+			pageRead = false;
 			return false;
+		}
 
 		ogg_sync_wrote(&sync, read);
 	}
 
+	pageRead = true;
 	return true;
 }
 
@@ -72,10 +80,12 @@ bool OggDemuxer::readPacket(ogg_packet &packet, bool mustSucceed)
 		do
 		{
 			// We need to read another page, but there is none, we're at the end
-			if (ogg_page_serialno(&page) == videoSerial && ogg_page_eos(&page) && !mustSucceed)
+			if (pageRead && ogg_page_serialno(&page) == videoSerial && ogg_page_eos(&page) && !mustSucceed)
 				return eos = true;
 
-			readPage();
+			// The file can also just end: cut short, or left there by a seek
+			if (!readPage())
+				return eos = true;
 		} while (ogg_page_serialno(&page) != videoSerial);
 
 		ogg_stream_pagein(&stream, &page);
@@ -131,7 +141,7 @@ OggDemuxer::StreamType OggDemuxer::findStream()
 
 	while (true)
 	{
-		if (!readPage(true))
+		if (!readPage())
 			return TYPE_UNKNOWN;
 
 		// If this page isn't at the start of a stream, we've seen all streams
@@ -204,7 +214,13 @@ bool OggDemuxer::seek(ogg_packet &packet, double target, std::function<double(in
 		resync();
 
 		// Read a page
-		readPage();
+		if (!readPage())
+		{
+			// No page starts this late in the file, so we're past our target
+			high = pos;
+			continue;
+		}
+
 		readPacket(packet, false);
 		if (isEos())
 		{
