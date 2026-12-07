@@ -135,7 +135,8 @@ bool Font::loadVolatile()
 	textureCacheID++;
 	glyphs.clear();
 	textures.clear();
-	createTexture();
+	// The glyph atlas is made with the first glyph (addGlyph): a font that
+	// only measures text never needs one.
 	return true;
 }
 
@@ -236,6 +237,9 @@ love::font::GlyphData *Font::getRasterizerGlyphData(love::font::TextShaper::Glyp
 
 const Font::Glyph &Font::addGlyph(love::font::TextShaper::GlyphIndex glyphindex)
 {
+	if (textures.empty())
+		createTexture();
+
 	float glyphdpiscale = getDPIScale();
 	StrongRef<love::font::GlyphData> gd(getRasterizerGlyphData(glyphindex, glyphdpiscale), Acquire::NORETAIN);
 
